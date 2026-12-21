@@ -51,6 +51,11 @@ void test_rom_loading_and_malformed_oversized_rejection() {
     CHECK(vm.pc == 0x300);
     vm.step();
     CHECK(vm.v[0] == 0x42U);
+
+    // Failed load_rom must leave live VM state intact (atomic rejection).
+    CHECK(!vm.load_rom({}));
+    CHECK(!vm.load_rom(std::vector<uint8_t>(chip8::MEMORY_SIZE, 0x00U)));
+    CHECK(vm.v[0] == 0x42U && vm.pc == 0x302U);
 }
 
 void test_flow_control_and_stack_guards() {
@@ -275,6 +280,16 @@ void test_display_cls_wrap_clip_and_collision() {
     for (uint8_t px : vm.display) {
         CHECK(px == 0U);
     }
+
+    // DXYN with I=0xFFE straddling 4 KiB boundary wraps cleanly into 0x000..0x001.
+    CHECK(vm.load_rom({0xAF, 0xFE, 0x60, 0x00, 0x61, 0x00, 0xD0, 0x14}));
+    vm.memory[0xFFE] = 0x80U;
+    vm.memory[0xFFF] = 0x40U;
+    vm.memory[0x000] = 0x20U;
+    vm.memory[0x001] = 0x10U;
+    for (int i = 0; i < 4; i++) vm.step();
+    CHECK(vm.display[0U * 64U + 0U] == 1U && vm.display[1U * 64U + 1U] == 1U);
+    CHECK(vm.display[2U * 64U + 2U] == 1U && vm.display[3U * 64U + 3U] == 1U);
 }
 
 void test_disassembler_all_35_opcodes() {
@@ -348,6 +363,15 @@ void test_savestate_ch8s_fnv1a_integrity_and_bounds() {
     bad_sp[sp_off] = 20U;
     write_be32(bad_sp, bad_sp.size() - 4U, fnv1a_test(bad_sp.data(), bad_sp.size() - 4U));
     CHECK(!dst.deserialize_state(bad_sp));
+
+    // Valid-checksum snapshot with out-of-bounds stack return address (>= 4096) must be rejected.
+    auto bad_stack = snap;
+    size_t stack_off = 5U + chip8::MEMORY_SIZE + 16U + 4U;
+    bad_stack[stack_off] = 0xF1U;
+    bad_stack[stack_off + 1U] = 0x23U;
+    bad_stack[sp_off] = 1U;
+    write_be32(bad_stack, bad_stack.size() - 4U, fnv1a_test(bad_stack.data(), bad_stack.size() - 4U));
+    CHECK(!dst.deserialize_state(bad_stack));
     CHECK(dst.v[0] == 0x42U && dst.sp == src.sp);
 }
 

@@ -66,10 +66,10 @@ void Chip8::reset() {
 }
 
 bool Chip8::load_rom(const std::vector<uint8_t>& rom, uint16_t start_addr) {
-    reset();
     if (rom.empty() || start_addr >= MEMORY_SIZE || rom.size() > (MEMORY_SIZE - start_addr)) {
         return false;
     }
+    reset();
     std::copy_n(rom.begin(), rom.size(), memory.begin() + start_addr);
     pc = start_addr;
     return true;
@@ -364,6 +364,11 @@ bool Chip8::deserialize_state(const std::vector<uint8_t>& data) {
 
     if (new_index >= MEMORY_SIZE || new_pc >= MEMORY_SIZE || new_sp > stack.size()) {
         return false;
+    }
+    for (uint16_t s : new_stack) {
+        if (s >= MEMORY_SIZE) {
+            return false;
+        }
     }
     if (q_shift > 1U || q_jump > 1U || q_ls > 1U) {
         return false;
