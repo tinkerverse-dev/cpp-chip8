@@ -1,5 +1,6 @@
 #include "chip8.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace chip8 {
@@ -64,12 +65,14 @@ void Chip8::reset() {
     std::copy(FONTSET.begin(), FONTSET.end(), memory.begin() + FONT_BASE);
 }
 
-void Chip8::load_rom(const std::vector<uint8_t>& rom, uint16_t start_addr) {
+bool Chip8::load_rom(const std::vector<uint8_t>& rom, uint16_t start_addr) {
     reset();
-    size_t max_copy = (start_addr < MEMORY_SIZE) ? (MEMORY_SIZE - start_addr) : 0U;
-    size_t count = (rom.size() < max_copy) ? rom.size() : max_copy;
-    std::copy_n(rom.begin(), count, memory.begin() + start_addr);
+    if (rom.empty() || start_addr >= MEMORY_SIZE || rom.size() > (MEMORY_SIZE - start_addr)) {
+        return false;
+    }
+    std::copy_n(rom.begin(), rom.size(), memory.begin() + start_addr);
     pc = start_addr;
+    return true;
 }
 
 uint16_t Chip8::fetch_opcode() const {
@@ -98,6 +101,10 @@ void Chip8::step() {
     size_t x = static_cast<size_t>((op >> 8) & 0x0FU);
     size_t y = static_cast<size_t>((op >> 4) & 0x0FU);
 
+    auto skip_next = [this]() {
+        pc = static_cast<uint16_t>((pc + 2U) & 0x0FFFU);
+    };
+
     switch (op & 0xF000U) {
         case 0x0000U:
             if (op == 0x00E0U) {
@@ -117,13 +124,13 @@ void Chip8::step() {
             }
             break;
         case 0x3000U:
-            if (v[x] == nn) pc += 2U;
+            if (v[x] == nn) skip_next();
             break;
         case 0x4000U:
-            if (v[x] != nn) pc += 2U;
+            if (v[x] != nn) skip_next();
             break;
         case 0x5000U:
-            if (n == 0U && v[x] == v[y]) pc += 2U;
+            if (n == 0U && v[x] == v[y]) skip_next();
             break;
         case 0x6000U:
             v[x] = nn;
@@ -139,8 +146,9 @@ void Chip8::step() {
                 case 0x3U: v[x] ^= v[y]; break;
                 case 0x4U: {
                     uint16_t sum = static_cast<uint16_t>(v[x]) + static_cast<uint16_t>(v[y]);
-                    v[0xFU] = (sum > 0xFFU) ? 1U : 0U;
+                    uint8_t carry = (sum > 0xFFU) ? 1U : 0U;
                     v[x] = static_cast<uint8_t>(sum & 0xFFU);
+                    v[0xFU] = carry;
                     break;
                 }
                 case 0x5U: {
@@ -173,7 +181,7 @@ void Chip8::step() {
             }
             break;
         case 0x9000U:
-            if (n == 0U && v[x] != v[y]) pc += 2U;
+            if (n == 0U && v[x] != v[y]) skip_next();
             break;
         case 0xA000U:
             index_reg = nnn;
@@ -208,9 +216,9 @@ void Chip8::step() {
         }
         case 0xE000U:
             if (nn == 0x9EU) {
-                if (keypad[v[x] & 0x0FU] != 0U) pc += 2U;
+                if (keypad[v[x] & 0x0FU] != 0U) skip_next();
             } else if (nn == 0xA1U) {
-                if (keypad[v[x] & 0x0FU] == 0U) pc += 2U;
+                if (keypad[v[x] & 0x0FU] == 0U) skip_next();
             }
             break;
         case 0xF000U:
@@ -332,29 +340,55 @@ bool Chip8::deserialize_state(const std::vector<uint8_t>& data) {
         return false;
     }
 
-    size_t pos = 5U;
-    std::copy_n(data.begin() + static_cast<std::ptrdiff_t>(pos), MEMORY_SIZE, memory.begin());
-    pos += MEMORY_SIZE;
-    std::copy_n(data.begin() + static_cast<std::ptrdiff_t>(pos), 16U, v.begin());
-    pos += 16U;
-
+    size_t pos = 5U + MEMORY_SIZE + 16U;
     auto read_u16 = [&data, &pos]() -> uint16_t {
         uint16_t val = static_cast<uint16_t>((static_cast<uint16_t>(data[pos]) << 8) | data[pos + 1U]);
         pos += 2U;
         return val;
     };
-    index_reg = read_u16();
-    pc = read_u16();
-    for (uint16_t& s : stack) s = read_u16();
-    sp = data[pos++];
-    delay_timer = data[pos++];
-    sound_timer = data[pos++];
-    quirks.shift_uses_vy = (data[pos++] != 0U);
-    quirks.jump_bnnn_uses_vx = (data[pos++] != 0U);
-    quirks.load_store_increments_i = (data[pos++] != 0U);
-    rng_state = read_u32(pos);
+
+    uint16_t new_index = read_u16();
+    uint16_t new_pc = read_u16();
+    std::array<uint16_t, 16> new_stack{};
+    for (uint16_t& s : new_stack) {
+        s = read_u16();
+    }
+    uint8_t new_sp = data[pos++];
+    uint8_t new_dt = data[pos++];
+    uint8_t new_st = data[pos++];
+    uint8_t q_shift = data[pos++];
+    uint8_t q_jump = data[pos++];
+    uint8_t q_ls = data[pos++];
+    uint32_t new_rng = read_u32(pos);
     pos += 4U;
+
+    if (new_index >= MEMORY_SIZE || new_pc >= MEMORY_SIZE || new_sp > stack.size()) {
+        return false;
+    }
+    if (q_shift > 1U || q_jump > 1U || q_ls > 1U) {
+        return false;
+    }
+    for (size_t i = 0U; i < DISPLAY_WIDTH * DISPLAY_HEIGHT; i++) {
+        if (data[pos + i] > 1U) {
+            return false;
+        }
+    }
+
+    // All structural & bounds checks succeeded; commit atomically.
+    std::copy_n(data.begin() + 5, MEMORY_SIZE, memory.begin());
+    std::copy_n(data.begin() + static_cast<std::ptrdiff_t>(5U + MEMORY_SIZE), 16U, v.begin());
+    index_reg = new_index;
+    pc = new_pc;
+    stack = new_stack;
+    sp = new_sp;
+    delay_timer = new_dt;
+    sound_timer = new_st;
+    quirks.shift_uses_vy = (q_shift != 0U);
+    quirks.jump_bnnn_uses_vx = (q_jump != 0U);
+    quirks.load_store_increments_i = (q_ls != 0U);
+    rng_state = new_rng;
     std::copy_n(data.begin() + static_cast<std::ptrdiff_t>(pos), DISPLAY_WIDTH * DISPLAY_HEIGHT, display.begin());
+    halted_for_key = false;
     return true;
 }
 

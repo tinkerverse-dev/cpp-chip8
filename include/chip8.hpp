@@ -27,7 +27,7 @@ public:
     Chip8();
 
     void reset();
-    void load_rom(const std::vector<uint8_t>& rom, uint16_t start_addr = ROM_START);
+    bool load_rom(const std::vector<uint8_t>& rom, uint16_t start_addr = ROM_START);
     void step();
     void tick_timers();
 

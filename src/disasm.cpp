@@ -22,7 +22,12 @@ std::string disassemble_opcode(uint16_t op) {
         case 0x2000U: std::snprintf(buf, sizeof(buf), "CALL 0x%03X", nnn); return buf;
         case 0x3000U: std::snprintf(buf, sizeof(buf), "SE V%X, 0x%02X", x, nn); return buf;
         case 0x4000U: std::snprintf(buf, sizeof(buf), "SNE V%X, 0x%02X", x, nn); return buf;
-        case 0x5000U: std::snprintf(buf, sizeof(buf), "SE V%X, V%X", x, y); return buf;
+        case 0x5000U:
+            if (n == 0U) {
+                std::snprintf(buf, sizeof(buf), "SE V%X, V%X", x, y);
+                return buf;
+            }
+            break;
         case 0x6000U: std::snprintf(buf, sizeof(buf), "LD V%X, 0x%02X", x, nn); return buf;
         case 0x7000U: std::snprintf(buf, sizeof(buf), "ADD V%X, 0x%02X", x, nn); return buf;
         case 0x8000U:
@@ -39,7 +44,12 @@ std::string disassemble_opcode(uint16_t op) {
                 default: break;
             }
             break;
-        case 0x9000U: std::snprintf(buf, sizeof(buf), "SNE V%X, V%X", x, y); return buf;
+        case 0x9000U:
+            if (n == 0U) {
+                std::snprintf(buf, sizeof(buf), "SNE V%X, V%X", x, y);
+                return buf;
+            }
+            break;
         case 0xA000U: std::snprintf(buf, sizeof(buf), "LD I, 0x%03X", nnn); return buf;
         case 0xB000U: std::snprintf(buf, sizeof(buf), "JP V0, 0x%03X", nnn); return buf;
         case 0xC000U: std::snprintf(buf, sizeof(buf), "RND V%X, 0x%02X", x, nn); return buf;
