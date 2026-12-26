@@ -1,5 +1,8 @@
 # cpp-chip8
 
+[![CI](https://github.com/tinkerverse-dev/cpp-chip8/actions/workflows/ci.yml/badge.svg)](https://github.com/tinkerverse-dev/cpp-chip8/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A CHIP-8 virtual machine, disassembler, and state-snapshot library written in pure C++20 STL. It emulates 4 KiB RAM, registers `V0` through `VF`, the `I` index register, 16-level call stack, 60 Hz delay and sound timers, all 35 standard opcodes, configurable VIP vs SUPER-CHIP quirk toggles, FNV-1a checksummed binary snapshots (`CH8S`), and ASCII framebuffer rendering.
 
 ## Architecture & Memory Map
